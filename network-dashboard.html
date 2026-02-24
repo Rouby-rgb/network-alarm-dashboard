@@ -1,0 +1,1792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Network Operations Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1c2330;
+    --border: #30363d;
+    --critical: #ff4d4f;
+    --major: #ff8c00;
+    --minor: #ffd700;
+    --warning: #58a6ff;
+    --info: #3fb950;
+    --accent: #58a6ff;
+    --text: #e6edf3;
+    --text-muted: #7d8590;
+    --text-dim: #484f58;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'IBM Plex Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .mono { font-family: 'IBM Plex Mono', monospace; }
+
+  /* ── UPLOAD SCREEN ── */
+  #upload-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 2rem;
+  }
+
+  .upload-logo {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 4px 8px;
+    letter-spacing: 2px;
+    margin-bottom: 1.5rem;
+  }
+
+  .upload-title {
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 0.5rem;
+  }
+
+  .upload-subtitle {
+    color: var(--text-muted);
+    margin-bottom: 2.5rem;
+  }
+
+  #drop-zone {
+    width: 100%;
+    max-width: 520px;
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 3rem 2rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    background: var(--surface);
+    position: relative;
+  }
+
+  #drop-zone:hover, #drop-zone.drag-over {
+    border-color: var(--accent);
+    background: var(--surface2);
+  }
+
+  #drop-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .drop-icon { font-size: 40px; margin-bottom: 1rem; opacity: 0.5; }
+  .drop-primary { font-size: 16px; font-weight: 500; margin-bottom: 0.5rem; }
+  .drop-secondary { color: var(--text-muted); font-size: 13px; }
+  .drop-browse { color: var(--accent); text-decoration: underline; }
+
+  #upload-error {
+    margin-top: 1rem;
+    color: var(--critical);
+    font-size: 13px;
+    display: none;
+  }
+
+  /* ── DASHBOARD ── */
+  #dashboard { display: none; }
+
+  /* ── HEADER ── */
+  #header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 1.5rem;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+  .noc-logo {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 3px 7px;
+    letter-spacing: 1px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .header-title {
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .header-right { display: flex; align-items: center; gap: 1.25rem; flex-shrink: 0; }
+
+  .header-file {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--text-muted);
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .header-time {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .header-reset {
+    font-size: 12px;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    white-space: nowrap;
+    font-family: inherit;
+  }
+  .header-reset:hover { color: #79c0ff; }
+
+  /* ── MAIN CONTENT ── */
+  .main { padding: 1.5rem; max-width: 1600px; margin: 0 auto; }
+
+  /* ── HEALTH BANNER ── */
+  #health-banner {
+    border-radius: 6px;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+    border: 1px solid transparent;
+  }
+
+  #health-banner.critical { background: rgba(255,77,79,0.12); border-color: rgba(255,77,79,0.4); }
+  #health-banner.major    { background: rgba(255,140,0,0.12); border-color: rgba(255,140,0,0.4); }
+  #health-banner.stable   { background: rgba(63,185,80,0.1);  border-color: rgba(63,185,80,0.3); }
+
+  .banner-left { display: flex; align-items: center; gap: 12px; }
+
+  .pulse-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    animation: pulse 1.8s infinite;
+  }
+  .critical .pulse-dot { background: var(--critical); }
+  .major    .pulse-dot { background: var(--major); }
+  .stable   .pulse-dot { background: var(--info); }
+
+  @keyframes pulse {
+    0%   { transform: scale(1);   opacity: 1; }
+    50%  { transform: scale(1.3); opacity: 0.7; }
+    100% { transform: scale(1);   opacity: 1; }
+  }
+
+  .banner-status {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .critical .banner-status { color: var(--critical); }
+  .major    .banner-status { color: var(--major); }
+  .stable   .banner-status { color: var(--info); }
+
+  .banner-right { display: flex; align-items: center; gap: 2rem; font-size: 12px; color: var(--text-muted); }
+  .banner-stat strong { font-family: 'IBM Plex Mono', monospace; color: var(--text); margin-left: 4px; }
+
+  /* ── KPI CARDS ── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+  @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1.25rem 1rem;
+    border-top-width: 3px;
+  }
+  .kpi-card.critical { border-top-color: var(--critical); }
+  .kpi-card.major    { border-top-color: var(--major); }
+  .kpi-card.minor    { border-top-color: var(--minor); }
+  .kpi-card.warning  { border-top-color: var(--warning); }
+  .kpi-card.info     { border-top-color: var(--info); }
+
+  .kpi-count {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 36px;
+    font-weight: 600;
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+  .kpi-card.critical .kpi-count { color: var(--critical); }
+  .kpi-card.major    .kpi-count { color: var(--major); }
+  .kpi-card.minor    .kpi-count { color: var(--minor); }
+  .kpi-card.warning  .kpi-count { color: var(--warning); }
+  .kpi-card.info     .kpi-count { color: var(--info); }
+
+  .kpi-label {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .kpi-pct { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--text-dim); }
+
+  /* ── CHARTS ── */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1.25rem;
+  }
+  .chart-card.full-width { grid-column: 1 / -1; }
+  .chart-title {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    margin-bottom: 1rem;
+  }
+  .chart-wrap { position: relative; height: 240px; display: flex; align-items: center; justify-content: center; }
+  .chart-wrap-bar { position: relative; height: 480px; }
+
+  /* ── CRITICAL SITES PANEL ── */
+  .section-title {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-title-count { font-family: 'IBM Plex Mono', monospace; color: var(--critical); font-size: 11px; }
+
+  #critical-sites-panel { margin-bottom: 1.5rem; }
+
+  .critical-sites-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0.75rem;
+  }
+  .site-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--critical);
+    border-radius: 4px;
+    padding: 0.875rem 1rem;
+  }
+  .site-name {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 4px;
+  }
+  .site-count {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--critical);
+    line-height: 1;
+    margin-bottom: 8px;
+  }
+  .site-bar-bg { height: 3px; background: var(--surface2); border-radius: 2px; overflow: hidden; }
+  .site-bar-fill { height: 100%; background: var(--critical); border-radius: 2px; transition: width 0.6s ease; }
+
+  /* ── ALARM TABLE ── */
+  #alarm-table-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .table-toolbar {
+    padding: 0.875rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .toolbar-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-dim);
+    margin-right: 2px;
+  }
+
+  .filter-btn {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 12px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .filter-btn:hover { border-color: var(--text-dim); color: var(--text); }
+  .filter-btn.active-all      { background: rgba(88,166,255,0.12); border-color: var(--accent);    color: var(--accent); }
+  .filter-btn.active-critical { background: rgba(255,77,79,0.12);  border-color: var(--critical);  color: var(--critical); }
+  .filter-btn.active-major    { background: rgba(255,140,0,0.12);  border-color: var(--major);     color: var(--major); }
+  .filter-btn.active-minor    { background: rgba(255,215,0,0.12);  border-color: var(--minor);     color: var(--minor); }
+  .filter-btn.active-warning  { background: rgba(88,166,255,0.12); border-color: var(--warning);   color: var(--warning); }
+  .filter-btn.active-info     { background: rgba(63,185,80,0.12);  border-color: var(--info);      color: var(--info); }
+
+  .clear-filters-btn {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    margin-left: auto;
+    transition: all 0.15s;
+    display: none;
+  }
+  .clear-filters-btn.visible { display: inline-flex; align-items: center; gap: 4px; }
+  .clear-filters-btn:hover { border-color: var(--critical); color: var(--critical); }
+
+  /* ── COLUMN FILTER ROW ── */
+  .filter-row th {
+    background: #0f1520;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .col-filter-input,
+  .col-filter-select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 11px;
+    padding: 4px 7px;
+    outline: none;
+    transition: border-color 0.15s;
+    min-width: 0;
+  }
+  .col-filter-input:focus,
+  .col-filter-select:focus { border-color: var(--accent); }
+  .col-filter-input::placeholder { color: var(--text-dim); }
+  .col-filter-select { cursor: pointer; appearance: none; }
+  .col-filter-select option { background: var(--surface2); color: var(--text); }
+
+  .col-filter-input.active { border-color: var(--accent); background: rgba(88,166,255,0.06); }
+  .col-filter-select.active { border-color: var(--accent); background: rgba(88,166,255,0.06); }
+
+  .date-filter-wrap { display: flex; flex-direction: column; gap: 3px; min-width: 120px; }
+  .date-filter-wrap input[type="date"] {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color-scheme: dark;
+  }
+
+  .occ-filter-wrap { display: flex; gap: 3px; align-items: center; }
+  .occ-filter-wrap .col-filter-input { width: 54px; font-family: 'IBM Plex Mono', monospace; text-align: right; }
+  .occ-sep { color: var(--text-dim); font-size: 11px; flex-shrink: 0; }
+
+  /* ── TABLE ── */
+  .table-scroll { overflow-x: auto; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+
+  thead th {
+    background: var(--surface2);
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  tbody tr { border-bottom: 1px solid rgba(48,54,61,0.5); transition: background 0.1s; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--surface2); }
+  tbody td { padding: 9px 12px; vertical-align: middle; }
+
+  .severity-badge {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 2px 7px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  .badge-critical { background: rgba(255,77,79,0.18);  color: var(--critical); border: 1px solid rgba(255,77,79,0.35); }
+  .badge-major    { background: rgba(255,140,0,0.18);  color: var(--major);    border: 1px solid rgba(255,140,0,0.35); }
+  .badge-minor    { background: rgba(255,215,0,0.18);  color: var(--minor);    border: 1px solid rgba(255,215,0,0.35); }
+  .badge-warning  { background: rgba(88,166,255,0.18); color: var(--warning);  border: 1px solid rgba(88,166,255,0.35); }
+  .badge-info     { background: rgba(63,185,80,0.18);  color: var(--info);     border: 1px solid rgba(63,185,80,0.35); }
+
+  .alarm-type-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    padding: 2px 6px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: inline-block;
+  }
+
+  .ack-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .ack-true  { background: var(--info); }
+  .ack-false { background: var(--critical); }
+
+  .mono-cell  { font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+  .occ-cell   { font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-align: right; }
+
+  /* ── PAGINATION ── */
+  .table-footer {
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .pagination-info { font-size: 12px; color: var(--text-muted); }
+  .pagination-info strong { font-family: 'IBM Plex Mono', monospace; color: var(--text); }
+
+  .pagination-btns { display: flex; gap: 0.5rem; }
+
+  .page-btn {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 12px;
+    padding: 5px 14px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .page-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+  .page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  .empty-table { text-align: center; padding: 3rem; color: var(--text-muted); font-size: 13px; }
+
+  /* ── ALARM TYPE INFO PANEL ── */
+  #alarm-type-panel {
+    display: none;
+    margin-top: 1rem;
+    padding: 1rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    animation: fadeInDown 0.18s ease;
+  }
+  #alarm-type-panel.visible { display: block; }
+
+  @keyframes fadeInDown {
+    from { opacity: 0; transform: translateY(-5px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .atp-header {
+    display: flex; align-items: flex-start;
+    justify-content: space-between; gap: 1rem; margin-bottom: 6px;
+  }
+  .atp-title {
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px;
+    font-weight: 600; color: var(--accent);
+  }
+  .atp-close {
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; font-size: 15px; line-height: 1;
+    padding: 0 2px; flex-shrink: 0;
+  }
+  .atp-close:hover { color: var(--text); }
+  .atp-desc { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.6; }
+  .atp-meta { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--text-dim); margin-bottom: 10px; }
+  .atp-sev-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .atp-sev-chip {
+    font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600;
+    padding: 2px 8px; border-radius: 3px;
+  }
+  .atp-sev-chip.critical { background: rgba(255,77,79,0.18);  color: var(--critical); border: 1px solid rgba(255,77,79,0.35); }
+  .atp-sev-chip.major    { background: rgba(255,140,0,0.18);  color: var(--major);    border: 1px solid rgba(255,140,0,0.35); }
+  .atp-sev-chip.minor    { background: rgba(255,215,0,0.18);  color: var(--minor);    border: 1px solid rgba(255,215,0,0.35); }
+  .atp-sev-chip.warning  { background: rgba(88,166,255,0.18); color: var(--warning);  border: 1px solid rgba(88,166,255,0.35); }
+  .atp-sev-chip.info     { background: rgba(63,185,80,0.18);  color: var(--info);     border: 1px solid rgba(63,185,80,0.35); }
+  .atp-sev-chip.zero     { opacity: 0.3; }
+
+  /* ── SITE DETAIL MODAL ── */
+  #site-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.65);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+  }
+  #site-modal-backdrop.open { display: flex; }
+
+  #site-modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    width: 100%;
+    max-width: 900px;
+    max-height: 82vh;
+    display: flex;
+    flex-direction: column;
+    animation: modalIn 0.2s ease;
+  }
+  @keyframes modalIn {
+    from { opacity: 0; transform: scale(0.97) translateY(10px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+  }
+
+  .modal-header {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: flex-start;
+    justify-content: space-between; gap: 1rem;
+    flex-shrink: 0;
+  }
+  .modal-site-name {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 15px; font-weight: 600; color: var(--critical);
+  }
+  .modal-subtitle { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+  .modal-close {
+    background: none; border: 1px solid var(--border);
+    color: var(--text-muted); cursor: pointer;
+    font-size: 16px; line-height: 1; padding: 3px 8px;
+    border-radius: 4px; transition: all 0.15s; flex-shrink: 0;
+  }
+  .modal-close:hover { background: var(--surface2); color: var(--text); border-color: var(--text-dim); }
+
+  .modal-filters {
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .modal-filter-row {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .mf-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .mf-label {
+    font-size: 9px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-dim);
+  }
+
+  .mf-input, .mf-select {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 11px;
+    padding: 4px 8px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .mf-input:focus, .mf-select:focus { border-color: var(--accent); }
+  .mf-input::placeholder { color: var(--text-dim); }
+  .mf-select { cursor: pointer; appearance: none; }
+  .mf-select option { background: var(--surface2); }
+  .mf-input.active, .mf-select.active { border-color: var(--accent); background: rgba(88,166,255,0.07); }
+
+  .mf-search { flex: 1; min-width: 180px; }
+  .mf-search .mf-input { width: 100%; }
+  .mf-sev { width: 120px; }
+  .mf-sev .mf-select { width: 100%; }
+  .mf-type { width: 150px; }
+  .mf-type .mf-input { width: 100%; }
+  .mf-ack  { width: 100px; }
+  .mf-ack  .mf-select { width: 100%; }
+
+  .mf-occ-wrap { display: flex; gap: 4px; align-items: center; }
+  .mf-occ-wrap .mf-input { width: 58px; font-family: 'IBM Plex Mono', monospace; text-align: right; }
+  .mf-occ-sep { font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+
+  .mf-date-wrap { display: flex; gap: 4px; align-items: center; }
+  .mf-date-wrap .mf-input[type="date"] {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color-scheme: dark;
+    width: 130px;
+  }
+  .mf-date-sep { font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+
+  .mf-clear-btn {
+    margin-left: auto;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 11px;
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+    display: none;
+    align-self: flex-end;
+  }
+  .mf-clear-btn.visible { display: inline-block; }
+  .mf-clear-btn:hover { border-color: var(--critical); color: var(--critical); }
+
+  .modal-body { overflow-y: auto; flex: 1; }
+
+  .modal-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .modal-table thead th {
+    background: var(--surface2);
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 1;
+    white-space: nowrap;
+  }
+  .modal-table tbody tr { border-bottom: 1px solid rgba(48,54,61,0.4); transition: background 0.1s; }
+  .modal-table tbody tr:hover { background: var(--surface2); }
+  .modal-table tbody td { padding: 7px 12px; vertical-align: middle; }
+
+  .modal-footer {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--text-muted);
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .modal-footer strong { font-family: 'IBM Plex Mono', monospace; color: var(--text); }
+
+  .site-card { cursor: pointer; }
+  .site-card:hover { border-color: rgba(255,77,79,0.5); background: rgba(255,77,79,0.04); }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #484f58; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════ UPLOAD SCREEN ═══════════════════════════════ -->
+<div id="upload-screen">
+  <div class="upload-logo">NOC</div>
+  <h1 class="upload-title">Network Operations Dashboard</h1>
+  <p class="upload-subtitle">Upload a CSV alarm export to begin analysis</p>
+  <div id="drop-zone">
+    <input type="file" id="file-input" accept=".csv">
+    <div class="drop-icon">⬆</div>
+    <div class="drop-primary">Drag &amp; drop your CSV file here</div>
+    <div class="drop-secondary">or <span class="drop-browse">click to browse</span></div>
+  </div>
+  <div id="upload-error"></div>
+</div>
+
+<!-- ═══════════════════════════════ DASHBOARD ═══════════════════════════════ -->
+<div id="dashboard">
+
+  <!-- HEADER -->
+  <header id="header">
+    <div class="header-left">
+      <div class="noc-logo">NOC</div>
+      <span class="header-title">Network Operations Dashboard</span>
+    </div>
+    <div class="header-right">
+      <span class="header-file mono" id="header-filename">—</span>
+      <span class="header-time mono" id="header-clock">—</span>
+      <button class="header-reset" id="reset-btn">Load new file</button>
+    </div>
+  </header>
+
+  <!-- MAIN -->
+  <main class="main">
+
+    <!-- HEALTH BANNER -->
+    <div id="health-banner">
+      <div class="banner-left">
+        <div class="pulse-dot"></div>
+        <div class="banner-status" id="banner-text">—</div>
+      </div>
+      <div class="banner-right">
+        <div class="banner-stat">Total Alarms: <strong id="banner-total">—</strong></div>
+        <div class="banner-stat">From: <strong id="banner-from">—</strong></div>
+        <div class="banner-stat">To: <strong id="banner-to">—</strong></div>
+      </div>
+    </div>
+
+    <!-- KPI CARDS -->
+    <div class="kpi-grid">
+      <div class="kpi-card critical">
+        <div class="kpi-count" id="kpi-critical">0</div>
+        <div class="kpi-label">Critical</div>
+        <div class="kpi-pct" id="kpi-pct-critical">0%</div>
+      </div>
+      <div class="kpi-card major">
+        <div class="kpi-count" id="kpi-major">0</div>
+        <div class="kpi-label">Major</div>
+        <div class="kpi-pct" id="kpi-pct-major">0%</div>
+      </div>
+      <div class="kpi-card minor">
+        <div class="kpi-count" id="kpi-minor">0</div>
+        <div class="kpi-label">Minor</div>
+        <div class="kpi-pct" id="kpi-pct-minor">0%</div>
+      </div>
+      <div class="kpi-card warning">
+        <div class="kpi-count" id="kpi-warning">0</div>
+        <div class="kpi-label">Warning</div>
+        <div class="kpi-pct" id="kpi-pct-warning">0%</div>
+      </div>
+      <div class="kpi-card info">
+        <div class="kpi-count" id="kpi-info">0</div>
+        <div class="kpi-label">Info</div>
+        <div class="kpi-pct" id="kpi-pct-info">0%</div>
+      </div>
+    </div>
+
+    <!-- CHARTS -->
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Alarm Type Distribution <span style="font-size:10px;color:var(--text-dim);font-weight:400;text-transform:none;letter-spacing:0">&nbsp;— click a slice for details</span></div>
+        <div class="chart-wrap"><canvas id="chart-alarm-type"></canvas></div>
+        <div id="alarm-type-panel">
+          <div class="atp-header">
+            <div class="atp-title" id="atp-title"></div>
+            <button class="atp-close" id="atp-close" title="Close">✕</button>
+          </div>
+          <div class="atp-desc" id="atp-desc"></div>
+          <div class="atp-meta" id="atp-meta"></div>
+          <div class="atp-sev-row" id="atp-sev-row"></div>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Acknowledged vs Unacknowledged</div>
+        <div class="chart-wrap"><canvas id="chart-ack"></canvas></div>
+      </div>
+      <div class="chart-card full-width">
+        <div class="chart-title">Top 20 Sites by Alarm Count</div>
+        <div class="chart-wrap-bar"><canvas id="chart-sites"></canvas></div>
+      </div>
+    </div>
+
+    <!-- CRITICAL SITES PANEL -->
+    <div id="critical-sites-panel">
+      <div class="section-title">
+        Critical Sites
+        <span class="section-title-count" id="critical-sites-count"></span>
+      </div>
+      <div class="critical-sites-grid" id="critical-sites-grid"></div>
+    </div>
+
+    <!-- ALARM TABLE -->
+    <div id="alarm-table-section">
+      <!-- Severity quick-filter buttons -->
+      <div class="table-toolbar" id="filter-toolbar">
+        <span class="toolbar-label">Severity:</span>
+        <button class="filter-btn active-all" data-filter="All">All</button>
+        <button class="filter-btn" data-filter="Critical">Critical</button>
+        <button class="filter-btn" data-filter="Major">Major</button>
+        <button class="filter-btn" data-filter="Minor">Minor</button>
+        <button class="filter-btn" data-filter="Warning">Warning</button>
+        <button class="filter-btn" data-filter="Info">Info</button>
+        <button class="clear-filters-btn" id="clear-filters-btn">✕ Clear filters</button>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <!-- Column headers -->
+            <tr>
+              <th>Severity</th>
+              <th>Site Name</th>
+              <th>Alarm Name</th>
+              <th>Alarm Type</th>
+              <th>First Detected</th>
+              <th>Ack</th>
+              <th style="text-align:right">Occurrences</th>
+            </tr>
+            <!-- Column filter inputs -->
+            <tr class="filter-row">
+              <th>
+                <select class="col-filter-select" id="col-sev">
+                  <option value="All">All severities</option>
+                  <option value="Critical">Critical</option>
+                  <option value="Major">Major</option>
+                  <option value="Minor">Minor</option>
+                  <option value="Warning">Warning</option>
+                  <option value="Info">Info</option>
+                </select>
+              </th>
+              <th>
+                <input class="col-filter-input" id="col-site" type="text" placeholder="Search site…">
+              </th>
+              <th>
+                <input class="col-filter-input" id="col-alarm-name" type="text" placeholder="Search name…">
+              </th>
+              <th>
+                <input class="col-filter-input" id="col-alarm-type" type="text" placeholder="Search type…">
+              </th>
+              <th>
+                <div class="date-filter-wrap">
+                  <input class="col-filter-input" id="col-date-from" type="date" title="From date">
+                  <input class="col-filter-input" id="col-date-to"   type="date" title="To date">
+                </div>
+              </th>
+              <th>
+                <select class="col-filter-select" id="col-ack">
+                  <option value="All">All</option>
+                  <option value="Yes">Ack'd</option>
+                  <option value="No">Unack'd</option>
+                </select>
+              </th>
+              <th>
+                <div class="occ-filter-wrap">
+                  <input class="col-filter-input" id="col-occ-min" type="number" min="0" placeholder="Min">
+                  <span class="occ-sep">–</span>
+                  <input class="col-filter-input" id="col-occ-max" type="number" min="0" placeholder="Max">
+                </div>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="alarm-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="table-footer">
+        <div class="pagination-info" id="page-info">—</div>
+        <div class="pagination-btns">
+          <button class="page-btn" id="prev-btn" disabled>← Prev</button>
+          <button class="page-btn" id="next-btn" disabled>Next →</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ═══════════════════════════════ SITE DETAIL MODAL ═══════════════════════════════ -->
+<div id="site-modal-backdrop">
+  <div id="site-modal">
+    <div class="modal-header">
+      <div>
+        <div class="modal-site-name" id="modal-site-name">—</div>
+        <div class="modal-subtitle" id="modal-subtitle">—</div>
+      </div>
+      <button class="modal-close" id="modal-close">✕</button>
+    </div>
+    <div class="modal-filters">
+      <!-- Row 1: search + severity + alarm type + ack + clear -->
+      <div class="modal-filter-row">
+        <div class="mf-group mf-search">
+          <div class="mf-label">Search</div>
+          <input class="mf-input" id="mf-search" type="text" placeholder="Object name, alarm name…">
+        </div>
+        <div class="mf-group mf-sev">
+          <div class="mf-label">Severity</div>
+          <select class="mf-select" id="mf-sev">
+            <option value="All">All</option>
+            <option value="Critical">Critical</option>
+            <option value="Major">Major</option>
+            <option value="Minor">Minor</option>
+            <option value="Warning">Warning</option>
+            <option value="Info">Info</option>
+          </select>
+        </div>
+        <div class="mf-group mf-type">
+          <div class="mf-label">Alarm Type</div>
+          <input class="mf-input" id="mf-type" type="text" placeholder="Filter type…">
+        </div>
+        <div class="mf-group mf-ack">
+          <div class="mf-label">Acknowledged</div>
+          <select class="mf-select" id="mf-ack">
+            <option value="All">All</option>
+            <option value="Yes">Ack'd</option>
+            <option value="No">Unack'd</option>
+          </select>
+        </div>
+        <button class="mf-clear-btn" id="mf-clear">✕ Clear</button>
+      </div>
+      <!-- Row 2: date range + occurrences -->
+      <div class="modal-filter-row">
+        <div class="mf-group">
+          <div class="mf-label">First Detected — From</div>
+          <div class="mf-date-wrap">
+            <input class="mf-input" id="mf-date-from" type="date">
+            <span class="mf-date-sep">to</span>
+            <input class="mf-input" id="mf-date-to" type="date">
+          </div>
+        </div>
+        <div class="mf-group" style="margin-left:auto">
+          <div class="mf-label">Occurrences</div>
+          <div class="mf-occ-wrap">
+            <input class="mf-input" id="mf-occ-min" type="number" min="0" placeholder="Min">
+            <span class="mf-occ-sep">–</span>
+            <input class="mf-input" id="mf-occ-max" type="number" min="0" placeholder="Max">
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-body">
+      <table class="modal-table">
+        <thead>
+          <tr>
+            <th>Object Name</th>
+            <th>Alarm Name</th>
+            <th>Alarm Type</th>
+            <th>Severity</th>
+            <th>First Detected</th>
+            <th>Ack</th>
+            <th style="text-align:right">Occ.</th>
+          </tr>
+        </thead>
+        <tbody id="modal-tbody"></tbody>
+      </table>
+    </div>
+    <div class="modal-footer">
+      <span id="modal-count">—</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+// GLOBALS
+// ─────────────────────────────────────────────
+let alarmData = [];
+let currentPage = 1;
+const PAGE_SIZE = 25;
+let chartAlarmType = null, chartAck = null, chartSites = null;
+let clockInterval = null;
+
+// All column-level filters
+const CF = {
+  severity: 'All',
+  site:     '',
+  name:     '',
+  type:     '',
+  dateFrom: '',
+  dateTo:   '',
+  ack:      'All',
+  occMin:   '',
+  occMax:   ''
+};
+
+// ─────────────────────────────────────────────
+// UPLOAD / DRAG-DROP
+// ─────────────────────────────────────────────
+const dropZone  = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+const uploadError = document.getElementById('upload-error');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(fileInput.files[0]); });
+document.getElementById('reset-btn').addEventListener('click', resetDashboard);
+
+function resetDashboard() {
+  alarmData = [];
+  resetFilters();
+  currentPage = 1;
+  if (clockInterval) clearInterval(clockInterval);
+  destroyCharts();
+  document.getElementById('upload-screen').style.display = 'flex';
+  document.getElementById('dashboard').style.display = 'none';
+  fileInput.value = '';
+  uploadError.style.display = 'none';
+}
+
+function handleFile(file) {
+  if (!file.name.toLowerCase().endsWith('.csv')) { showError('Please upload a .csv file.'); return; }
+  uploadError.style.display = 'none';
+  Papa.parse(file, {
+    header: true, skipEmptyLines: true,
+    complete: result => {
+      if (!result.data || result.data.length === 0) { showError('The CSV file appears to be empty or invalid.'); return; }
+      alarmData = result.data;
+      initDashboard(file.name);
+    },
+    error: err => showError('Parse error: ' + err.message)
+  });
+}
+
+function showError(msg) { uploadError.textContent = msg; uploadError.style.display = 'block'; }
+
+// ─────────────────────────────────────────────
+// INIT DASHBOARD
+// ─────────────────────────────────────────────
+function initDashboard(filename) {
+  document.getElementById('upload-screen').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  document.getElementById('header-filename').textContent = filename;
+  startClock();
+  renderHealthBanner();
+  renderKPIs();
+  destroyCharts();
+  renderCharts();
+  renderCriticalSites();
+  resetFilters();
+  renderTable();
+}
+
+function startClock() {
+  if (clockInterval) clearInterval(clockInterval);
+  const tick = () => {
+    document.getElementById('header-clock').textContent = new Date().toLocaleString('en-GB', {
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  };
+  tick();
+  clockInterval = setInterval(tick, 1000);
+}
+
+// ─────────────────────────────────────────────
+// HELPERS
+// ─────────────────────────────────────────────
+const getSeverity = r => (r['Severity'] || '').trim();
+const getAck      = r => (r['Acknowledged'] || '').trim().toLowerCase();
+
+function parseDate(str) {
+  if (!str) return null;
+  const d = new Date(str);
+  return isNaN(d) ? null : d;
+}
+
+function fmtDate(d) {
+  if (!d) return '—';
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function fmtDateTime(str) {
+  const d = parseDate(str);
+  if (!d) return str || '—';
+  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function countBySeverity(rows) {
+  const c = { Critical: 0, Major: 0, Minor: 0, Warning: 0, Info: 0 };
+  rows.forEach(r => { const s = getSeverity(r); if (c[s] !== undefined) c[s]++; });
+  return c;
+}
+
+function dominantSeverity(rows) {
+  const c = countBySeverity(rows);
+  for (const s of ['Critical','Major','Minor','Warning','Info']) { if (c[s] > 0) return s; }
+  return 'Info';
+}
+
+const SEV_COLOR = {
+  Critical: 'rgba(255,77,79,0.85)',
+  Major:    'rgba(255,140,0,0.85)',
+  Minor:    'rgba(255,215,0,0.85)',
+  Warning:  'rgba(88,166,255,0.85)',
+  Info:     'rgba(63,185,80,0.85)'
+};
+
+function escHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─────────────────────────────────────────────
+// HEALTH BANNER
+// ─────────────────────────────────────────────
+function renderHealthBanner() {
+  const banner = document.getElementById('health-banner');
+  const bannerText = document.getElementById('banner-text');
+  const counts = countBySeverity(alarmData);
+
+  banner.className = '';
+  if (counts.Critical > 0) { banner.classList.add('critical'); bannerText.textContent = 'CRITICAL ATTENTION REQUIRED'; }
+  else if (counts.Major > 0) { banner.classList.add('major'); bannerText.textContent = 'ELEVATED ALERTS — MAJOR ISSUES DETECTED'; }
+  else { banner.classList.add('stable'); bannerText.textContent = 'NETWORK STABLE'; }
+
+  document.getElementById('banner-total').textContent = alarmData.length.toLocaleString();
+
+  const dates = alarmData.map(r => parseDate(r['First Time Detected'])).filter(Boolean);
+  if (dates.length) {
+    document.getElementById('banner-from').textContent = fmtDate(new Date(Math.min(...dates)));
+    document.getElementById('banner-to').textContent   = fmtDate(new Date(Math.max(...dates)));
+  } else {
+    document.getElementById('banner-from').textContent = '—';
+    document.getElementById('banner-to').textContent   = '—';
+  }
+}
+
+// ─────────────────────────────────────────────
+// KPI CARDS
+// ─────────────────────────────────────────────
+function renderKPIs() {
+  const counts = countBySeverity(alarmData);
+  const total  = alarmData.length || 1;
+  ['critical','major','minor','warning','info'].forEach((sev, i) => {
+    const key = ['Critical','Major','Minor','Warning','Info'][i];
+    animateCount(document.getElementById('kpi-' + sev), counts[key]);
+    document.getElementById('kpi-pct-' + sev).textContent = ((counts[key] / total) * 100).toFixed(1) + '% of total';
+  });
+}
+
+function animateCount(el, target) {
+  const duration = 800, start = performance.now();
+  const step = now => {
+    const p = Math.min((now - start) / duration, 1);
+    el.textContent = Math.round((1 - Math.pow(1 - p, 3)) * target).toLocaleString();
+    if (p < 1) requestAnimationFrame(step);
+    else el.textContent = target.toLocaleString();
+  };
+  requestAnimationFrame(step);
+}
+
+// ─────────────────────────────────────────────
+// CHARTS
+// ─────────────────────────────────────────────
+const CHART_DEFAULTS = {
+  responsive: true, maintainAspectRatio: false,
+  plugins: {
+    legend: { labels: { color: '#7d8590', font: { family: "'IBM Plex Sans', sans-serif", size: 11 }, boxWidth: 10, padding: 14 } },
+    tooltip: {
+      backgroundColor: '#1c2330', borderColor: '#30363d', borderWidth: 1,
+      titleColor: '#e6edf3', bodyColor: '#7d8590',
+      titleFont: { family: "'IBM Plex Mono', monospace", size: 12 },
+      bodyFont:  { family: "'IBM Plex Sans', sans-serif", size: 12 }, padding: 10
+    }
+  }
+};
+
+function destroyCharts() {
+  if (chartAlarmType) { chartAlarmType.destroy(); chartAlarmType = null; }
+  if (chartAck)       { chartAck.destroy();       chartAck = null; }
+  if (chartSites)     { chartSites.destroy();     chartSites = null; }
+}
+
+function renderCharts() {
+  // Alarm Type doughnut
+  const typeMap = {};
+  alarmData.forEach(r => { const t = (r['Alarm Type'] || 'Unknown').trim(); typeMap[t] = (typeMap[t] || 0) + 1; });
+  const typeLabels = Object.keys(typeMap), typeData = Object.values(typeMap);
+  const palette = ['#58a6ff','#3fb950','#ffd700','#ff8c00','#ff4d4f','#bc8cff','#79c0ff','#56d364','#e3b341','#f78166','#a5d6ff','#7ee787','#f0e68c','#ffc000','#ff7070'];
+  chartAlarmType = new Chart(document.getElementById('chart-alarm-type'), {
+    type: 'doughnut',
+    data: { labels: typeLabels, datasets: [{ data: typeData, backgroundColor: typeLabels.map((_,i) => palette[i % palette.length]), borderColor: '#0d1117', borderWidth: 2, hoverOffset: 6 }] },
+    options: {
+      ...CHART_DEFAULTS, cutout: '60%',
+      plugins: { ...CHART_DEFAULTS.plugins, legend: { ...CHART_DEFAULTS.plugins.legend, position: 'right' } },
+      onClick: (evt, elements) => {
+        if (elements.length > 0) {
+          const label = typeLabels[elements[0].index];
+          showAlarmTypePanel(label);
+        }
+      }
+    }
+  });
+
+  // Ack doughnut
+  let ackT = 0, ackF = 0;
+  alarmData.forEach(r => getAck(r) === 'true' ? ackT++ : ackF++);
+  chartAck = new Chart(document.getElementById('chart-ack'), {
+    type: 'doughnut',
+    data: { labels: ['Acknowledged','Unacknowledged'], datasets: [{ data: [ackT, ackF], backgroundColor: ['rgba(63,185,80,0.8)','rgba(255,77,79,0.8)'], borderColor: '#0d1117', borderWidth: 2, hoverOffset: 6 }] },
+    options: { ...CHART_DEFAULTS, cutout: '60%', plugins: { ...CHART_DEFAULTS.plugins, legend: { ...CHART_DEFAULTS.plugins.legend, position: 'right' } } }
+  });
+
+  // Top 20 sites bar
+  const siteMap = {};
+  alarmData.forEach(r => { const s = (r['Site Name'] || 'Unknown').trim(); if (!siteMap[s]) siteMap[s] = []; siteMap[s].push(r); });
+  const sorted = Object.entries(siteMap).sort((a,b) => b[1].length - a[1].length).slice(0, 20);
+  chartSites = new Chart(document.getElementById('chart-sites'), {
+    type: 'bar',
+    data: { labels: sorted.map(([s]) => s), datasets: [{ label: 'Alarms', data: sorted.map(([,r]) => r.length), backgroundColor: sorted.map(([,r]) => SEV_COLOR[dominantSeverity(r)]), borderRadius: 3, borderSkipped: false }] },
+    options: {
+      ...CHART_DEFAULTS, indexAxis: 'y',
+      plugins: { ...CHART_DEFAULTS.plugins, legend: { display: false } },
+      scales: {
+        x: { grid: { color: 'rgba(48,54,61,0.6)' }, ticks: { color: '#7d8590', font: { family: "'IBM Plex Mono', monospace", size: 11 } }, border: { color: '#30363d' } },
+        y: { grid: { display: false }, ticks: { color: '#c9d1d9', font: { family: "'IBM Plex Mono', monospace", size: 11 }, maxTicksLimit: 20 }, border: { color: '#30363d' } }
+      }
+    }
+  });
+}
+
+// ─────────────────────────────────────────────
+// CRITICAL SITES PANEL
+// ─────────────────────────────────────────────
+function renderCriticalSites() {
+  const siteMap = {};
+  alarmData.forEach(r => {
+    if (getSeverity(r) === 'Critical') { const s = (r['Site Name'] || 'Unknown').trim(); siteMap[s] = (siteMap[s] || 0) + 1; }
+  });
+  const sorted = Object.entries(siteMap).sort((a,b) => b[1] - a[1]);
+  const grid = document.getElementById('critical-sites-grid');
+  document.getElementById('critical-sites-count').textContent = sorted.length ? `(${sorted.length} sites)` : '';
+  grid.innerHTML = '';
+  if (!sorted.length) { grid.innerHTML = '<div style="color:var(--text-muted);font-size:13px;padding:0.5rem 0;">No critical alarms found.</div>'; return; }
+  const maxCount = sorted[0][1];
+  sorted.forEach(([site, count]) => {
+    const pct = Math.round((count / maxCount) * 100);
+    const card = document.createElement('div');
+    card.className = 'site-card';
+    card.title = `Click to view ${count} critical alarm${count !== 1 ? 's' : ''} for ${site}`;
+    card.innerHTML = `
+      <div class="site-name" title="${escHtml(site)}">${escHtml(site)}</div>
+      <div class="site-count">${count.toLocaleString()}</div>
+      <div class="site-bar-bg"><div class="site-bar-fill" style="width:${pct}%"></div></div>
+      <div style="font-size:10px;color:var(--text-dim);margin-top:6px;font-family:'IBM Plex Mono',monospace;">tap to view →</div>`;
+    card.addEventListener('click', () => openSiteModal(site));
+    grid.appendChild(card);
+  });
+}
+
+// ─────────────────────────────────────────────
+// FILTERS
+// ─────────────────────────────────────────────
+function resetFilters() {
+  CF.severity = 'All'; CF.site = ''; CF.name = ''; CF.type = '';
+  CF.dateFrom = ''; CF.dateTo = ''; CF.ack = 'All'; CF.occMin = ''; CF.occMax = '';
+
+  // Reset severity buttons
+  document.querySelectorAll('.filter-btn[data-filter]').forEach(b => b.className = 'filter-btn');
+  document.querySelector('.filter-btn[data-filter="All"]').className = 'filter-btn active-all';
+
+  // Reset input elements (if they exist in DOM)
+  const els = {
+    'col-sev': 'All', 'col-site': '', 'col-alarm-name': '', 'col-alarm-type': '',
+    'col-date-from': '', 'col-date-to': '', 'col-ack': 'All', 'col-occ-min': '', 'col-occ-max': ''
+  };
+  Object.entries(els).forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  });
+  updateActiveStates();
+  updateClearBtn();
+}
+
+function updateActiveStates() {
+  // Highlight active column inputs
+  ['col-sev','col-site','col-alarm-name','col-alarm-type','col-ack','col-occ-min','col-occ-max','col-date-from','col-date-to'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const isActive = el.value && el.value !== 'All' && el.value !== '';
+    el.classList.toggle('active', !!isActive);
+  });
+}
+
+function hasActiveFilters() {
+  return CF.severity !== 'All' || CF.site || CF.name || CF.type ||
+         CF.dateFrom || CF.dateTo || CF.ack !== 'All' || CF.occMin !== '' || CF.occMax !== '';
+}
+
+function updateClearBtn() {
+  document.getElementById('clear-filters-btn').classList.toggle('visible', hasActiveFilters());
+}
+
+function getFilteredRows() {
+  return alarmData.filter(r => {
+    if (CF.severity !== 'All' && getSeverity(r) !== CF.severity) return false;
+
+    if (CF.site && !(r['Site Name'] || '').toLowerCase().includes(CF.site.toLowerCase())) return false;
+    if (CF.name && !(r['Alarm Name'] || '').toLowerCase().includes(CF.name.toLowerCase())) return false;
+    if (CF.type && !(r['Alarm Type'] || '').toLowerCase().includes(CF.type.toLowerCase())) return false;
+
+    if (CF.dateFrom || CF.dateTo) {
+      const d = parseDate(r['First Time Detected']);
+      if (CF.dateFrom) { const from = new Date(CF.dateFrom); if (!d || d < from) return false; }
+      if (CF.dateTo)   { const to = new Date(CF.dateTo); to.setHours(23,59,59,999); if (!d || d > to) return false; }
+    }
+
+    if (CF.ack !== 'All') {
+      const ack = getAck(r);
+      if (CF.ack === 'Yes' && ack !== 'true')  return false;
+      if (CF.ack === 'No'  && ack === 'true')   return false;
+    }
+
+    if (CF.occMin !== '') {
+      const occ = parseInt(r['Number Of Occurrences'] || '1', 10);
+      if (isNaN(occ) || occ < parseInt(CF.occMin, 10)) return false;
+    }
+    if (CF.occMax !== '') {
+      const occ = parseInt(r['Number Of Occurrences'] || '1', 10);
+      if (isNaN(occ) || occ > parseInt(CF.occMax, 10)) return false;
+    }
+    return true;
+  });
+}
+
+function getSortedRows() {
+  return getFilteredRows().sort((a, b) => {
+    const da = parseDate(a['First Time Detected']), db = parseDate(b['First Time Detected']);
+    if (!da && !db) return 0; if (!da) return 1; if (!db) return -1;
+    return db - da;
+  });
+}
+
+// ─────────────────────────────────────────────
+// TABLE RENDER
+// ─────────────────────────────────────────────
+function renderTable() {
+  const rows = getSortedRows();
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  currentPage = Math.min(currentPage, totalPages);
+
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const end   = Math.min(start + PAGE_SIZE, total);
+  const tbody = document.getElementById('alarm-tbody');
+  tbody.innerHTML = '';
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-table">No alarms match the current filters.</td></tr>';
+  } else {
+    rows.slice(start, end).forEach(r => {
+      const sev = getSeverity(r), sevKey = sev.toLowerCase();
+      const ack = getAck(r);
+      const occ = (r['Number Of Occurrences'] || '1').trim();
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><span class="severity-badge badge-${sevKey}">${escHtml(sev)}</span></td>
+        <td>${escHtml((r['Site Name'] || '').trim())}</td>
+        <td>${escHtml((r['Alarm Name'] || '').trim())}</td>
+        <td><span class="alarm-type-tag" title="${escHtml((r['Alarm Type']||'').trim())}">${escHtml((r['Alarm Type']||'').trim())}</span></td>
+        <td class="mono-cell">${escHtml(fmtDateTime(r['First Time Detected']))}</td>
+        <td><span class="ack-dot ack-${ack==='true'?'true':'false'}" title="${ack==='true'?'Acknowledged':'Unacknowledged'}"></span></td>
+        <td class="occ-cell">${escHtml(occ)}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  const infoEl = document.getElementById('page-info');
+  infoEl.innerHTML = total === 0 ? 'No alarms found' : `Showing <strong>${start+1}–${end}</strong> of <strong>${total.toLocaleString()}</strong> alarms`;
+  document.getElementById('prev-btn').disabled = currentPage <= 1;
+  document.getElementById('next-btn').disabled = currentPage >= totalPages;
+}
+
+function applyAndRender() {
+  currentPage = 1;
+  updateActiveStates();
+  updateClearBtn();
+  renderTable();
+}
+
+// ─────────────────────────────────────────────
+// EVENT LISTENERS
+// ─────────────────────────────────────────────
+
+// Severity quick-filter buttons
+document.getElementById('filter-toolbar').addEventListener('click', e => {
+  const btn = e.target.closest('.filter-btn[data-filter]');
+  if (!btn) return;
+  document.querySelectorAll('.filter-btn[data-filter]').forEach(b => b.className = 'filter-btn');
+  const f = btn.dataset.filter;
+  btn.classList.add('active-' + f.toLowerCase());
+  CF.severity = f;
+  const sel = document.getElementById('col-sev');
+  if (sel) sel.value = f;
+  applyAndRender();
+});
+
+// Clear all filters button
+document.getElementById('clear-filters-btn').addEventListener('click', () => {
+  resetFilters();
+  currentPage = 1;
+  renderTable();
+});
+
+// Column: Severity dropdown
+document.getElementById('col-sev').addEventListener('change', function() {
+  CF.severity = this.value;
+  // Sync severity buttons
+  document.querySelectorAll('.filter-btn[data-filter]').forEach(b => b.className = 'filter-btn');
+  const activeBtn = document.querySelector(`.filter-btn[data-filter="${CF.severity}"]`);
+  if (activeBtn) activeBtn.classList.add('active-' + CF.severity.toLowerCase());
+  applyAndRender();
+});
+
+// Column: Site name
+document.getElementById('col-site').addEventListener('input', function() { CF.site = this.value; applyAndRender(); });
+
+// Column: Alarm name
+document.getElementById('col-alarm-name').addEventListener('input', function() { CF.name = this.value; applyAndRender(); });
+
+// Column: Alarm type
+document.getElementById('col-alarm-type').addEventListener('input', function() { CF.type = this.value; applyAndRender(); });
+
+// Column: Date from
+document.getElementById('col-date-from').addEventListener('change', function() { CF.dateFrom = this.value; applyAndRender(); });
+
+// Column: Date to
+document.getElementById('col-date-to').addEventListener('change', function() { CF.dateTo = this.value; applyAndRender(); });
+
+// Column: Ack
+document.getElementById('col-ack').addEventListener('change', function() { CF.ack = this.value; applyAndRender(); });
+
+// Column: Occurrences min/max
+document.getElementById('col-occ-min').addEventListener('input', function() { CF.occMin = this.value; applyAndRender(); });
+document.getElementById('col-occ-max').addEventListener('input', function() { CF.occMax = this.value; applyAndRender(); });
+
+// Pagination
+document.getElementById('prev-btn').addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderTable(); } });
+document.getElementById('next-btn').addEventListener('click', () => {
+  const totalPages = Math.ceil(getSortedRows().length / PAGE_SIZE);
+  if (currentPage < totalPages) { currentPage++; renderTable(); }
+});
+
+// ─────────────────────────────────────────────
+// ALARM TYPE INFO PANEL
+// ─────────────────────────────────────────────
+const ALARM_TYPE_INFO = {
+  'equipmentAlarm':                       { desc: 'A fault has been detected in physical network equipment. This covers hardware failures, card faults, port degradation, power supply issues, or any anomaly originating from a physical device component.' },
+  'communicationsAlarm':                  { desc: 'A failure or significant degradation has occurred in a communications channel, network link, transmission path, or interface. This typically signals a loss of connectivity between two network elements.' },
+  'thresholdAlarm':                       { desc: 'A monitored performance metric (e.g. CPU utilisation, bandwidth, error rate, packet loss, or latency) has crossed a pre-configured threshold boundary, indicating potential congestion or capacity issues.' },
+  'processingErrorAlarm':                 { desc: 'A software, firmware, or internal processing fault has been detected — such as a process crash, memory overflow, database corruption, or an unexpected internal system error.' },
+  'qualityOfServiceAlarm':                { desc: 'A measurable degradation in service quality metrics has been recorded. This may directly impact end-user experience and could indicate an SLA breach or a developing service impairment.' },
+  'environmentalAlarm':                   { desc: 'A physical environment condition outside safe operating ranges has been detected, including temperature, humidity, cooling failure, power feed anomaly, or fire/intrusion alerts at the equipment site.' },
+  'integrityViolation':                   { desc: 'A data integrity or configuration consistency violation has been identified. This can indicate misconfiguration, unauthorised change, firmware mismatch, or data corruption on the managed element.' },
+  'operationalViolation':                 { desc: 'A violation of defined operational constraints or administrative policies has occurred within a managed network element, such as exceeding allowed connection counts or breaking operational procedures.' },
+  'timeDomainViolation':                  { desc: 'A timing, synchronisation, or clock-related fault has been detected. This affects time-sensitive protocols and network element coordination, and may cause downstream service degradation.' },
+  'securityServiceOrMechanismViolation':  { desc: 'A security policy violation, suspected unauthorised access attempt, or breach of a security mechanism has been detected. Immediate investigation is recommended to prevent further exposure.' },
+};
+
+function getAlarmTypeInfo(type) {
+  const key = Object.keys(ALARM_TYPE_INFO).find(k => k.toLowerCase() === type.toLowerCase());
+  return key ? ALARM_TYPE_INFO[key] : { desc: 'No standard description available for this alarm type. Review your network vendor documentation for details specific to this category.' };
+}
+
+function showAlarmTypePanel(label) {
+  const panel   = document.getElementById('alarm-type-panel');
+  const titleEl = document.getElementById('atp-title');
+  const descEl  = document.getElementById('atp-desc');
+  const metaEl  = document.getElementById('atp-meta');
+  const sevRow  = document.getElementById('atp-sev-row');
+
+  const info  = getAlarmTypeInfo(label);
+  const total = alarmData.length || 1;
+
+  // Count rows for this alarm type
+  const rows  = alarmData.filter(r => (r['Alarm Type'] || '').trim() === label);
+  const count = rows.length;
+  const pct   = ((count / total) * 100).toFixed(1);
+
+  // Severity breakdown
+  const sevCounts = countBySeverity(rows);
+
+  titleEl.textContent = label;
+  descEl.textContent  = info.desc;
+  metaEl.textContent  = `${count.toLocaleString()} alarm${count !== 1 ? 's' : ''} · ${pct}% of total`;
+
+  sevRow.innerHTML = '';
+  [['Critical', 'critical'], ['Major', 'major'], ['Minor', 'minor'], ['Warning', 'warning'], ['Info', 'info']].forEach(([key, cls]) => {
+    const n   = sevCounts[key];
+    const chip = document.createElement('span');
+    chip.className = `atp-sev-chip ${cls}${n === 0 ? ' zero' : ''}`;
+    chip.textContent = `${key}: ${n.toLocaleString()}`;
+    sevRow.appendChild(chip);
+  });
+
+  panel.classList.add('visible');
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+document.getElementById('atp-close').addEventListener('click', () => {
+  document.getElementById('alarm-type-panel').classList.remove('visible');
+});
+
+// ─────────────────────────────────────────────
+// SITE DETAIL MODAL
+// ─────────────────────────────────────────────
+let modalSiteRows = [];   // ALL rows for the open site (all severities)
+let modalFiltered = [];   // after applying modal filters
+
+// Modal filter state
+const MF = {
+  search:   '',
+  sev:      'Critical',   // default to Critical since coming from Critical Sites panel
+  type:     '',
+  ack:      'All',
+  dateFrom: '',
+  dateTo:   '',
+  occMin:   '',
+  occMax:   ''
+};
+
+function openSiteModal(siteName) {
+  // Load ALL alarms for this site so severity filter is fully usable
+  modalSiteRows = alarmData.filter(r => (r['Site Name'] || '').trim() === siteName);
+  modalSiteRows.sort((a, b) => {
+    const da = parseDate(a['First Time Detected']), db = parseDate(b['First Time Detected']);
+    if (!da && !db) return 0; if (!da) return 1; if (!db) return -1;
+    return db - da;
+  });
+
+  const critCount = modalSiteRows.filter(r => getSeverity(r) === 'Critical').length;
+
+  document.getElementById('modal-site-name').textContent = siteName;
+  document.getElementById('modal-subtitle').textContent  =
+    `${modalSiteRows.length.toLocaleString()} total alarm${modalSiteRows.length !== 1 ? 's' : ''} · ${critCount.toLocaleString()} Critical`;
+
+  // Reset filters to defaults
+  MF.search = ''; MF.sev = 'Critical'; MF.type = '';
+  MF.ack = 'All'; MF.dateFrom = ''; MF.dateTo = ''; MF.occMin = ''; MF.occMax = '';
+  document.getElementById('mf-search').value   = '';
+  document.getElementById('mf-sev').value       = 'Critical';
+  document.getElementById('mf-type').value      = '';
+  document.getElementById('mf-ack').value        = 'All';
+  document.getElementById('mf-date-from').value = '';
+  document.getElementById('mf-date-to').value   = '';
+  document.getElementById('mf-occ-min').value   = '';
+  document.getElementById('mf-occ-max').value   = '';
+  updateMfActiveStates();
+
+  applyModalFilters();
+  document.getElementById('site-modal-backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function applyModalFilters() {
+  modalFiltered = modalSiteRows.filter(r => {
+    // Severity
+    if (MF.sev !== 'All' && getSeverity(r) !== MF.sev) return false;
+    // Search (object name, alarm name)
+    if (MF.search) {
+      const q = MF.search;
+      const hit = (r['Object Name'] || '').toLowerCase().includes(q) ||
+                  (r['Alarm Name']  || '').toLowerCase().includes(q);
+      if (!hit) return false;
+    }
+    // Alarm type
+    if (MF.type && !(r['Alarm Type'] || '').toLowerCase().includes(MF.type)) return false;
+    // Ack
+    if (MF.ack !== 'All') {
+      const ack = getAck(r);
+      if (MF.ack === 'Yes' && ack !== 'true')  return false;
+      if (MF.ack === 'No'  && ack === 'true')  return false;
+    }
+    // Date range
+    if (MF.dateFrom || MF.dateTo) {
+      const d = parseDate(r['First Time Detected']);
+      if (MF.dateFrom) { const from = new Date(MF.dateFrom); if (!d || d < from) return false; }
+      if (MF.dateTo)   { const to = new Date(MF.dateTo); to.setHours(23,59,59,999); if (!d || d > to) return false; }
+    }
+    // Occurrences
+    if (MF.occMin !== '') {
+      const occ = parseInt(r['Number Of Occurrences'] || '1', 10);
+      if (isNaN(occ) || occ < parseInt(MF.occMin, 10)) return false;
+    }
+    if (MF.occMax !== '') {
+      const occ = parseInt(r['Number Of Occurrences'] || '1', 10);
+      if (isNaN(occ) || occ > parseInt(MF.occMax, 10)) return false;
+    }
+    return true;
+  });
+
+  updateMfActiveStates();
+  updateMfClearBtn();
+  renderModalTable();
+}
+
+function updateMfActiveStates() {
+  [
+    ['mf-search', MF.search],
+    ['mf-type',   MF.type],
+    ['mf-date-from', MF.dateFrom],
+    ['mf-date-to',   MF.dateTo],
+    ['mf-occ-min',   MF.occMin],
+    ['mf-occ-max',   MF.occMax]
+  ].forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', !!val);
+  });
+  const sevEl = document.getElementById('mf-sev');
+  if (sevEl) sevEl.classList.toggle('active', MF.sev !== 'All');
+  const ackEl = document.getElementById('mf-ack');
+  if (ackEl) ackEl.classList.toggle('active', MF.ack !== 'All');
+}
+
+function hasMfActiveFilters() {
+  return MF.search || MF.sev !== 'All' || MF.type || MF.ack !== 'All' ||
+         MF.dateFrom || MF.dateTo || MF.occMin !== '' || MF.occMax !== '';
+}
+
+function updateMfClearBtn() {
+  document.getElementById('mf-clear').classList.toggle('visible', hasMfActiveFilters());
+}
+
+function renderModalTable() {
+  const tbody = document.getElementById('modal-tbody');
+  tbody.innerHTML = '';
+
+  if (!modalFiltered.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:var(--text-muted);">No records match the current filters.</td></tr>';
+  } else {
+    modalFiltered.forEach(r => {
+      const sev = getSeverity(r), sevKey = sev.toLowerCase();
+      const ack = getAck(r);
+      const occ = (r['Number Of Occurrences'] || '1').trim();
+      const tr  = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="mono-cell" style="font-size:11px;">${escHtml((r['Object Name'] || '').trim())}</td>
+        <td>${escHtml((r['Alarm Name'] || '').trim())}</td>
+        <td><span class="alarm-type-tag" title="${escHtml((r['Alarm Type']||'').trim())}">${escHtml((r['Alarm Type']||'').trim())}</span></td>
+        <td><span class="severity-badge badge-${sevKey}">${escHtml(sev)}</span></td>
+        <td class="mono-cell" style="font-size:11px;">${escHtml(fmtDateTime(r['First Time Detected']))}</td>
+        <td><span class="ack-dot ack-${ack==='true'?'true':'false'}" title="${ack==='true'?'Acknowledged':'Unacknowledged'}"></span></td>
+        <td class="occ-cell">${escHtml(occ)}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  document.getElementById('modal-count').innerHTML =
+    `Showing <strong>${modalFiltered.length.toLocaleString()}</strong> of <strong>${modalSiteRows.length.toLocaleString()}</strong> records`;
+}
+
+function closeModal() {
+  document.getElementById('site-modal-backdrop').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+// Modal close handlers
+document.getElementById('modal-close').addEventListener('click', closeModal);
+document.getElementById('site-modal-backdrop').addEventListener('click', e => {
+  if (e.target === document.getElementById('site-modal-backdrop')) closeModal();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+// Modal filter events
+document.getElementById('mf-search').addEventListener('input', function() {
+  MF.search = this.value.toLowerCase().trim(); applyModalFilters();
+});
+document.getElementById('mf-sev').addEventListener('change', function() {
+  MF.sev = this.value; applyModalFilters();
+});
+document.getElementById('mf-type').addEventListener('input', function() {
+  MF.type = this.value.toLowerCase().trim(); applyModalFilters();
+});
+document.getElementById('mf-ack').addEventListener('change', function() {
+  MF.ack = this.value; applyModalFilters();
+});
+document.getElementById('mf-date-from').addEventListener('change', function() {
+  MF.dateFrom = this.value; applyModalFilters();
+});
+document.getElementById('mf-date-to').addEventListener('change', function() {
+  MF.dateTo = this.value; applyModalFilters();
+});
+document.getElementById('mf-occ-min').addEventListener('input', function() {
+  MF.occMin = this.value; applyModalFilters();
+});
+document.getElementById('mf-occ-max').addEventListener('input', function() {
+  MF.occMax = this.value; applyModalFilters();
+});
+document.getElementById('mf-clear').addEventListener('click', () => {
+  MF.search = ''; MF.sev = 'All'; MF.type = '';
+  MF.ack = 'All'; MF.dateFrom = ''; MF.dateTo = ''; MF.occMin = ''; MF.occMax = '';
+  document.getElementById('mf-search').value   = '';
+  document.getElementById('mf-sev').value       = 'All';
+  document.getElementById('mf-type').value      = '';
+  document.getElementById('mf-ack').value        = 'All';
+  document.getElementById('mf-date-from').value = '';
+  document.getElementById('mf-date-to').value   = '';
+  document.getElementById('mf-occ-min').value   = '';
+  document.getElementById('mf-occ-max').value   = '';
+  applyModalFilters();
+});
+</script>
+</body>
+</html>
